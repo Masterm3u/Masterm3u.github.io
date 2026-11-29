@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>TooV Karaoké — Lecteur YouTube Officiel</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100vw;height:100vh;background:#000;overflow:hidden}
+  #player{width:100vw;height:100vh;background:#000}
+  iframe{width:100vw!important;height:100vh!important;border:0!important;display:block}
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+(function(){
+  var params = new URLSearchParams(window.location.search);
+  var rawVid = (params.get('v') || '').trim();
+  var vid = rawVid.replace(/[^A-Za-z0-9_-]/g, '');
+  var ytPlayer = null;
+  var clockTimer = null;
+
+  function post(msg) {
+    try {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(String(msg));
+      }
+    } catch (e) {}
+  }
+
+  if (vid.length < 8 || vid.length > 16) {
+    post('error:invalid');
+    return;
+  }
+
+  function startClock() {
+    if (clockTimer) clearInterval(clockTimer);
+    clockTimer = setInterval(function(){
+      try {
+        if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
+        var cur = Math.floor(ytPlayer.getCurrentTime() || 0);
+        var dur = Math.floor(ytPlayer.getDuration() || 0);
+        post('time:' + cur + '/' + dur);
+      } catch (e) {}
+    }, 1000);
+  }
+
+  window.onYouTubeIframeAPIReady = function() {
+    ytPlayer = new YT.Player('player', {
+      width: '100%',
+      height: '100%',
+      videoId: vid,
+      host: 'https://www.youtube.com',
+      playerVars: {
+        autoplay: 1,
+        controls: 0,
+        rel: 0,
+        playsinline: 1,
+        modestbranding: 1,
+        iv_load_policy: 3,
+        fs: 0,
+        disablekb: 1,
+        origin: window.location.origin
+      },
+      events: {
+        onReady: function(e) {
+          try {
+            e.target.unMute();
+            e.target.setVolume(100);
+            e.target.playVideo();
+          } catch (err) {}
+          post('ready');
+          startClock();
+        },
+        onStateChange: function(e) {
+          if (e.data === 0) post('ended');
+          else if (e.data === 1) post('playing');
+          else if (e.data === 2) post('paused');
+          else if (e.data === 3) post('buffering');
+        },
+        onError: function(e) {
+          post('error:' + (e && e.data != null ? e.data : 'unknown'));
+        }
+      }
+    });
+  };
+
+  window.__toovToggle = function() {
+    try {
+      if (!ytPlayer) return;
+      if (ytPlayer.getPlayerState() === 1) {
+        ytPlayer.pauseVideo();
+      } else {
+        ytPlayer.unMute();
+        ytPlayer.setVolume(100);
+        ytPlayer.playVideo();
+      }
+    } catch (e) {}
+  };
+
+  window.__toovSeek = function(deltaSec) {
+    try {
+      if (!ytPlayer) return;
+      var cur = ytPlayer.getCurrentTime() || 0;
+      ytPlayer.seekTo(Math.max(0, cur + deltaSec), true);
+    } catch (e) {}
+  };
+
+  window.__toovRestart = function() {
+    try {
+      if (!ytPlayer) return;
+      ytPlayer.seekTo(0, true);
+      ytPlayer.unMute();
+      ytPlayer.setVolume(100);
+      ytPlayer.playVideo();
+    } catch (e) {}
+  };
+
+  var tag = document.createElement('script');
+  tag.src = 'https://www.youtube.com/iframe_api';
+  var first = document.getElementsByTagName('script')[0];
+  first.parentNode.insertBefore(tag, first);
+})();
+</script>
+</body>
+</html>
